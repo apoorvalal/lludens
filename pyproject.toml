@@ -16,6 +16,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
+    "httpx>=0.23",
     "ipykernel>=7.3.0",
     "jupyter>=1.1.1",
     "llm>=0.31.1",
@@ -27,13 +28,14 @@ dependencies = [
     "nbconvert>=7.17.1",
     "numpy",
     "pandas>=2.3.3",
+    "pydantic>=2",
 ]
 
 [project.urls]
 Homepage = "https://github.com/apoorvalal/lludens"
 
 [tool.setuptools.packages]
-find = {exclude = ["notebooks"]}
+find = {exclude = ["notebooks", "tests", "tests.*"]}
 
 [tool.setuptools.package-data]
-repeated_pd_variations = ["README.md", "models.json"]
+repeated_pd_variations = ["README.md", "random_continuation.md", "models.json", "llama_cpp_models.json"]

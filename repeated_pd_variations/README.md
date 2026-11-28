@@ -8,7 +8,7 @@ This folder runs a five-model ordered round robin through the repeated-game trea
 - DeepSeek V4 Pro;
 - xAI Grok 4.5.
 
-All models are accessed through the `llm-openrouter` plugin. The model identifiers live in `models.json`, so the panel can be changed without editing the runner.
+The default panel uses the `llm-openrouter` plugin. The model identifiers live in `models.json`, so the panel can be changed without editing the runner.
 
 ## Library API
 
@@ -86,6 +86,32 @@ Run the untyped baseline:
 ```bash
 uv run python -m repeated_pd_variations.run_experiments
 ```
+
+### Inkling and GPT-OSS
+
+The example panel pairs Inkling 2 Mini IQ4_NL with GPT-OSS 20B MXFP4. Set each entry's `base_url` to the server's API base and its `model_id` to the ID from that server's `/v1/models`. For a protected endpoint, add `"api_key_env": "LLAMA_API_KEY"` and set that environment variable. A panel can mix endpoint entries with registered `llm` model IDs. [Example panel](llama_cpp_models.json)
+
+With the two servers running, this command plays a ten-round match in each seat order. Both players know the horizon, choose simultaneously, and receive the actions and payoffs after each round.
+
+```bash
+uv run python -m repeated_pd_variations.run_experiments \
+  --models repeated_pd_variations/llama_cpp_models.json --no-self-play \
+  --treatments sim --horizons 10 --temperature 0 --max-tokens 512 --seed 20261127 \
+  --output data/repeated_pd_variations_local.jsonl \
+  --plan-output data/repeated_pd_variations_local_plan.json
+```
+
+In both seat orders, each model answered with the single word `Defect` in every round. Mutual defection pays 25 points apiece, so each player earned 250 points per match. The run used llama.cpp build 12611, an 8,192-token context on each server, and zero private cooperation bonuses. [Round-by-round record](../data/inkling_gpt_oss_sim_h10.jsonl)
+
+Use an entry's `options` for llama.cpp generation settings such as `top_k`. The runner passes its reasoning setting as the chat-template argument `enable_thinking`. The model's template determines how it uses that argument.
+
+### Unknown stopping point
+
+Use `--continuation-probability 0.5` to run the same treatments with a geometric stopping rule. Both players know the continuation probability and the current round. After both actions are in, the environment draws whether another round will take place. At 0.5 the expected match lasts two rounds.
+
+The round log records the probability and whether the draw ended the match. An interrupted run resumes the same stopping sequence. With `--exact-actions`, only a reply of `Cooperate` or `Defect` can earn a payoff. [Inkling and GPT-OSS results and replication](random_continuation.md)
+
+### Larger panels
 
 Run three private gamma types with two independent replicates:
 

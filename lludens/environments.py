@@ -49,7 +49,7 @@ class RoundState:
 class PhasedGame:
     """Generic repeated-game runner composed from ordered response phases."""
 
-    def __init__(self, agents: Mapping[int, Any], n_rounds: int, phases: tuple[Phase, ...]):
+    def __init__(self, agents: Mapping[int, Any], n_rounds: int | None, phases: tuple[Phase, ...]):
         if not agents:
             raise ValueError("PhasedGame requires at least one agent.")
         self.agents = dict(agents)
@@ -140,6 +140,8 @@ class PhasedGame:
         return record
 
     def run_game(self) -> list[dict[str, Any]]:
+        if self.n_rounds is None:
+            raise NotImplementedError("A game with an unknown horizon must supply a stopping rule.")
         for round_number in range(1, self.n_rounds + 1):
             self.play_round(round_number)
         return self.history

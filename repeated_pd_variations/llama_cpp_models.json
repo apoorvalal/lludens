@@ -1,0 +1,12 @@
+[
+  {
+    "label": "inkling-2-mini",
+    "model_id": "inkling-2-mini-iq4-nl",
+    "base_url": "http://127.0.0.1:8081/v1"
+  },
+  {
+    "label": "gpt-oss-20b",
+    "model_id": "gpt-oss-20b",
+    "base_url": "http://127.0.0.1:8082/v1"
+  }
+]

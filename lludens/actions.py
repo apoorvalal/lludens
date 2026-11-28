@@ -22,6 +22,7 @@ class ActionSpace(Generic[Action]):
     choices: tuple[Action, ...]
     aliases: dict[str, Action] = field(default_factory=dict)
     fallback: Action | None = None
+    exact: bool = False
 
     def __post_init__(self) -> None:
         if not self.choices:
@@ -30,7 +31,13 @@ class ActionSpace(Generic[Action]):
             raise ValueError("ActionSpace fallback must be one of its choices.")
 
     def parse(self, text: str) -> Action:
-        normalized = str(text).strip().lower()
+        text = str(text).strip()
+        if self.exact:
+            for choice in self.choices:
+                if text == choice:
+                    return choice
+            raise ValueError("Expected exactly one of the listed actions.")
+        normalized = text.lower()
         lookup = {choice.lower(): choice for choice in self.choices}
         lookup.update({alias.lower(): value for alias, value in self.aliases.items()})
         if normalized in lookup:
