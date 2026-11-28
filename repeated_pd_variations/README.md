@@ -105,6 +105,12 @@ In both seat orders, each model answered with the single word `Defect` in every 
 
 Use an entry's `options` for llama.cpp generation settings such as `top_k`. The runner passes its reasoning setting as the chat-template argument `enable_thinking`. The model's template determines how it uses that argument.
 
+### Unknown stopping point
+
+Use `--continuation-probability 0.5` to run the same treatments with a geometric stopping rule. Both players know the continuation probability and the current round. After both actions are in, the environment draws whether another round will take place. At 0.5 the expected match lasts two rounds.
+
+The round log records the probability and whether the draw ended the match. An interrupted run resumes the same stopping sequence. With `--exact-actions`, only a reply of `Cooperate` or `Defect` can earn a payoff. [Inkling and GPT-OSS results and replication](random_continuation.md)
+
 ### Larger panels
 
 Run three private gamma types with two independent replicates:

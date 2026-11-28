@@ -38,4 +38,4 @@ Homepage = "https://github.com/apoorvalal/lludens"
 find = {exclude = ["notebooks", "tests", "tests.*"]}
 
 [tool.setuptools.package-data]
-repeated_pd_variations = ["README.md", "models.json", "llama_cpp_models.json"]
+repeated_pd_variations = ["README.md", "random_continuation.md", "models.json", "llama_cpp_models.json"]

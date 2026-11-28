@@ -33,3 +33,5 @@ rounds = run_match(
 `LlamaCppModel` also works with `TotreLLM` and `run_llm_sweep`. A bare host uses `/v1/chat/completions`. You can also supply an API base with a proxy prefix or the full chat completions URL. For a server started with `--api-key`, pass its bearer token as `api_key`. The server lists its model IDs at `/v1/models`.
 
 For the command-line runner, sample configuration, and round records, see the [repeated PD experiment](repeated_pd_variations/README.md#inkling-and-gpt-oss).
+
+Inkling and GPT-OSS also played with a 50% chance of another round, including games where they could talk before choosing. [Unknown-horizon experiment](repeated_pd_variations/random_continuation.md)
