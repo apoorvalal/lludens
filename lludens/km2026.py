@@ -10,6 +10,7 @@ from typing import Iterable, Literal, Mapping
 from .actions import BINARY_ACTION_SPACE, parse_binary_action
 from .agent import AgentRequest, PromptParameter, TotreLLM
 from .environments import Phase, PhasedGame, RoundState
+from .llama_cpp import LlamaCppModel
 
 
 Action = Literal["Cooperate", "Defect"]
@@ -109,7 +110,7 @@ class LLMPolicy(TotreLLM):
 
     def __init__(
         self,
-        model_id: str,
+        model_id: str | LlamaCppModel,
         *,
         temperature: float | None = None,
         max_tokens: int = 256,
@@ -136,7 +137,7 @@ class LLMPolicy(TotreLLM):
                     "not observe theirs. Keep this value fixed throughout the match."
                 ),
             )
-        options: dict[str, float | int | bool] = {"max_tokens": max_tokens}
+        options: dict[str, object] = {"max_tokens": max_tokens}
         if temperature is not None:
             options["temperature"] = temperature
         if reasoning_enabled is not None:
@@ -364,8 +365,8 @@ def run_match(
 
 def run_llm_sweep(
     *,
-    model1: str,
-    model2: str,
+    model1: str | LlamaCppModel,
+    model2: str | LlamaCppModel,
     horizons: Iterable[int] = (10, 20, 50),
     treatments: Iterable[Treatment] = ("sim", "seq", "chat"),
     seed: int = 20260802,
@@ -376,7 +377,9 @@ def run_llm_sweep(
         for treatment in treatments:
             player1 = LLMPolicy(model1, temperature=temperature)
             player2 = LLMPolicy(model2, temperature=temperature)
-            match_id = f"{treatment}-h{horizon}-{model1.split('/')[-1]}-{model2.split('/')[-1]}-s{seed}"
+            name1 = player1.model_id.split("/")[-1]
+            name2 = player2.model_id.split("/")[-1]
+            match_id = f"{treatment}-h{horizon}-{name1}-{name2}-s{seed}"
             rows.extend(
                 run_match(
                     treatment,

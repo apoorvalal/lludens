@@ -4,10 +4,14 @@ import argparse
 from dataclasses import dataclass, field
 import hashlib
 import json
+import os
 from pathlib import Path
 import random
 from typing import Iterable
 
+import httpx
+
+from lludens import LlamaCppModel
 from lludens.km2026 import LLMPolicy, RepeatedPDGame, Treatment
 
 
@@ -20,6 +24,31 @@ class ModelSpec:
     label: str
     model_id: str
     options: dict[str, object] = field(default_factory=dict)
+    base_url: str | None = None
+    api_key_env: str | None = None
+
+    def plan_fields(self, seat: str) -> dict[str, object]:
+        fields = {
+            f"{seat}_label": self.label,
+            f"{seat}_model": self.model_id,
+            f"{seat}_model_options": self.options,
+        }
+        if self.base_url:
+            url = httpx.URL(self.base_url)
+            fields[f"{seat}_base_url"] = str(url.copy_with(userinfo=b"", query=None, fragment=None))
+        return fields
+
+    def load_model(self) -> str | LlamaCppModel:
+        if self.base_url is None:
+            if self.api_key_env is not None:
+                raise ValueError(f"{self.label}: api_key_env requires a base_url.")
+            return self.model_id
+        key = None
+        if self.api_key_env is not None:
+            key = os.environ.get(self.api_key_env)
+            if not key:
+                raise ValueError(f"Set {self.api_key_env} to the API key for {self.label}.")
+        return LlamaCppModel(self.model_id, self.base_url, api_key=key)
 
 
 @dataclass(frozen=True)
@@ -177,12 +206,8 @@ def write_plan(path: Path, plan: Iterable[MatchSpec]) -> None:
             [
                 {
                     "match_id": spec.match_id,
-                    "player1_label": spec.player1.label,
-                    "player1_model": spec.player1.model_id,
-                    "player1_model_options": spec.player1.options,
-                    "player2_label": spec.player2.label,
-                    "player2_model": spec.player2.model_id,
-                    "player2_model_options": spec.player2.options,
+                    **spec.player1.plan_fields("player1"),
+                    **spec.player2.plan_fields("player2"),
                     "treatment": spec.treatment,
                     "horizon": spec.horizon,
                     "replicate": spec.replicate,
@@ -217,7 +242,7 @@ def run_plan(
             flush=True,
         )
         player1 = LLMPolicy(
-            spec.player1.model_id,
+            spec.player1.load_model(),
             label=spec.player1.label,
             private_gamma=spec.player1_gamma,
             temperature=temperature,
@@ -226,7 +251,7 @@ def run_plan(
             model_options=spec.player1.options,
         )
         player2 = LLMPolicy(
-            spec.player2.model_id,
+            spec.player2.load_model(),
             label=spec.player2.label,
             private_gamma=spec.player2_gamma,
             temperature=temperature,
@@ -266,6 +291,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--reasoning", action="store_true")
     parser.add_argument("--rerun-invalid", action="store_true")
     parser.add_argument(
+        "--no-self-play", action="store_true", help="Play only against other model labels."
+    )
+    parser.add_argument(
         "--involving-model",
         nargs="+",
         metavar="LABEL",
@@ -290,6 +318,8 @@ def main() -> None:
         gamma_values=args.gamma_values,
         base_seed=args.seed,
     )
+    if args.no_self_play:
+        plan = [spec for spec in plan if spec.player1.label != spec.player2.label]
     if args.involving_model:
         configured_labels = {model.label for model in models}
         requested_labels = set(args.involving_model)

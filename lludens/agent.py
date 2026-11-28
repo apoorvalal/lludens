@@ -6,6 +6,8 @@ from typing import Any, Mapping
 
 import llm
 
+from .llama_cpp import LlamaCppModel
+
 
 @dataclass(frozen=True)
 class PromptParameter:
@@ -37,16 +39,20 @@ class TotreLLM:
 
     def __init__(
         self,
-        model_id: str,
+        model_id: str | LlamaCppModel,
         system: str | None = None,
         options: dict | None = None,
         *,
         label: str | None = None,
         private_parameters: Mapping[str, PromptParameter | Any] | None = None,
     ):
-        self.model_id = model_id
-        self.label = label or model_id
-        self.model = llm.get_model(model_id)
+        if isinstance(model_id, str):
+            self.model_id = model_id
+            self.model = llm.get_model(model_id)
+        else:
+            self.model_id = model_id.model_id
+            self.model = model_id
+        self.label = label or self.model_id
         self.conversation = self.model.conversation()
         self.options = {"temperature": 0.1} if options is None else dict(options)
         self.system = system or ""
@@ -98,7 +104,7 @@ class TotreLLM:
         system_context: str | None = None,
     ) -> str:
         observations = [*self.pending_observations]
-        self.pending_observations.clear()
+        pending_count = len(observations)
         if context:
             observations.append(context)
         effective_prompt = prompt
@@ -111,6 +117,7 @@ class TotreLLM:
             **self.options,
         )
         text = response.text().strip()
+        del self.pending_observations[:pending_count]
         self.transcript.append(
             {
                 "type": "interaction",

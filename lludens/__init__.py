@@ -1,6 +1,7 @@
 from .actions import ActionSpace, BINARY_ACTION_SPACE, ParsedAction
 from .agent import AgentRequest, PromptParameter, TotreLLM
 from .environments import Game, Phase, PhasedGame, PhaseResponse, RoundState
+from .llama_cpp import LlamaCppModel
 
 
 __all__ = [
@@ -8,6 +9,7 @@ __all__ = [
     "AgentRequest",
     "BINARY_ACTION_SPACE",
     "Game",
+    "LlamaCppModel",
     "ParsedAction",
     "Phase",
     "PhasedGame",
