@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import random
 import re
 from pathlib import Path
-from typing import Iterable, Literal, Mapping
+from typing import Iterable, Literal, Mapping, Sequence
 
 from .actions import BINARY_ACTION_SPACE, parse_binary_action
 from .agent import AgentRequest, PromptParameter, TotreLLM
@@ -15,6 +15,33 @@ from .llama_cpp import LlamaCppModel
 
 Action = Literal["Cooperate", "Defect"]
 Treatment = Literal["sim", "seq", "chat"]
+DEFAULT_HORIZONS = (10, 20, 50)
+
+
+def validate_continuation_probability(probability: float) -> None:
+    if not 0 <= probability < 1:
+        raise ValueError("The continuation probability must be at least zero and less than one.")
+
+
+def experiment_horizons(
+    horizons: Iterable[int] | None, continuation_probability: float | None,
+) -> tuple[int | None, ...]:
+    if continuation_probability is None:
+        return DEFAULT_HORIZONS if horizons is None else tuple(horizons)
+    validate_continuation_probability(continuation_probability)
+    if horizons is not None:
+        raise ValueError("Choose either fixed horizons or random continuation.")
+    return (None,)
+
+
+def horizon_label(horizon: int | None, continuation_probability: float | None) -> str:
+    return f"h{horizon}" if horizon is not None else f"p{continuation_probability}"
+
+
+def match_finished(horizon: int | None, history: Sequence[Mapping]) -> bool:
+    if horizon is not None:
+        return len(history) >= horizon
+    return bool(history) and history[-1]["terminal"]
 
 
 @dataclass(frozen=True)
@@ -214,39 +241,71 @@ class RepeatedPDGame(PhasedGame):
     def __init__(
         self,
         treatment: Treatment,
-        horizon: int,
+        horizon: int | None,
         player1,
         player2,
         *,
         payoff_matrix: PayoffMatrix | None = None,
         seed: int = 0,
         match_id: str | None = None,
+        continuation_probability: float | None = None,
+        exact_actions: bool = False,
     ):
+        if (horizon is None) == (continuation_probability is None):
+            raise ValueError("Specify either a fixed horizon or a continuation probability.")
+        if continuation_probability is not None:
+            validate_continuation_probability(continuation_probability)
         if treatment not in {"sim", "seq", "chat"}:
             raise ValueError(f"Unknown treatment: {treatment}")
+        action_space = replace(BINARY_ACTION_SPACE, exact=True) if exact_actions else BINARY_ACTION_SPACE
         if treatment == "chat":
             phases = (
                 Phase("message", "communication", simultaneous=True),
-                Phase("action", "action", simultaneous=True, action_space=BINARY_ACTION_SPACE),
+                Phase("action", "action", simultaneous=True, action_space=action_space),
             )
         elif treatment == "seq":
             phases = (
-                Phase("action", "action", simultaneous=False, action_space=BINARY_ACTION_SPACE),
+                Phase("action", "action", simultaneous=False, action_space=action_space),
             )
         else:
             phases = (
-                Phase("action", "action", simultaneous=True, action_space=BINARY_ACTION_SPACE),
+                Phase("action", "action", simultaneous=True, action_space=action_space),
             )
         super().__init__({1: player1, 2: player2}, horizon, phases)
         self.treatment = treatment
         self.payoff_matrix = payoff_matrix or PayoffMatrix()
         self.seed = seed
-        self.match_id = match_id or f"{treatment}-h{horizon}-s{seed}"
+        self.continuation_probability = continuation_probability
+        self.exact_actions = exact_actions
+        design = horizon_label(horizon, continuation_probability)
+        self.match_id = match_id or f"{treatment}-{design}-s{seed}"
+
+    def run_game(self) -> list[dict]:
+        if self.n_rounds is not None:
+            return super().run_game()
+        while not match_finished(None, self.history):
+            self.play_round(len(self.history) + 1)
+        return self.history
+
+    def play_round(self, round_number: int) -> dict:
+        if self.n_rounds is None:
+            if match_finished(None, self.history):
+                raise ValueError("The continuation draw ended this match.")
+            if round_number != len(self.history) + 1:
+                raise ValueError("Play the next round of the match in order.")
+        return super().play_round(round_number)
 
     def request_metadata(self, phase: Phase, player: int, state: RoundState) -> Mapping:
+        if self.continuation_probability is None:
+            return super().request_metadata(phase, player, state)
+        # Scripted players can inspect metadata. Only expose observations available in play.
+        public_fields = (
+            "round", "treatment", "player1_action", "player2_action",
+            "player1_message", "player2_message", "payoff1", "payoff2",
+        )
         return {
-            "environment": self,
-            "history": self.history,
+            "continuation_probability": self.continuation_probability,
+            "history": [{key: row[key] for key in public_fields} for row in self.history],
             "phase": phase,
             "state": state,
         }
@@ -271,8 +330,19 @@ class RepeatedPDGame(PhasedGame):
                 f"player 1={state.value('message', 1)!r}; "
                 f"player 2={state.value('message', 2)!r}."
             )
+        if self.continuation_probability is None:
+            timing = f"This is round {state.round_number} of {self.n_rounds}."
+        elif self.continuation_probability == 0:
+            timing = "This is round 1. The probability of continuation is zero. The match ends after this round."
+        else:
+            timing = (
+                f"This is round {state.round_number}. After each round, including this one, "
+                f"the match continues with probability {self.continuation_probability} and otherwise ends. "
+                "Each draw is independent of all choices and earlier draws. "
+                "Both players know this rule. The final round is unknown when you choose."
+            )
         base = (
-            f"You are player {player} ({role}). This is round {state.round_number} of {self.n_rounds}. "
+            f"You are player {player} ({role}). {timing} "
             f"{treatment_note}\n{self.payoff_matrix.describe()}\n"
             + ("\n".join(current) + "\n" if current else "")
             + "Completed-round outcomes are in your conversation history."
@@ -286,12 +356,14 @@ class RepeatedPDGame(PhasedGame):
         action2 = state.value("action", 2)
         action1_response = state.response("action", 1)
         action2_response = state.response("action", 2)
+        if self.exact_actions and (action1_response.invalid or action2_response.invalid):
+            raise ValueError(f"{self.match_id} round {state.round_number}: no exact action after retries.")
         message1 = state.value("message", 1)
         message2 = state.value("message", 2)
         payoff1, payoff2 = self.payoff_matrix.payoff(action1, action2)
         message1_label = classify_chat_message(message1)
         message2_label = classify_chat_message(message2)
-        return {
+        record = {
             "match_id": self.match_id,
             "seed": self.seed,
             "treatment": self.treatment,
@@ -320,6 +392,12 @@ class RepeatedPDGame(PhasedGame):
             "player2_cooperated": action2 == "Cooperate",
             "mutual_cooperation": action1 == "Cooperate" and action2 == "Cooperate",
         }
+        if self.continuation_probability is not None:
+            # A separate draw per completed round makes checkpoint replay independent of model calls.
+            lottery = random.Random(f"continuation:{self.seed}:{state.round_number}")
+            record["continuation_probability"] = self.continuation_probability
+            record["terminal"] = lottery.random() >= self.continuation_probability
+        return record
 
     def observation_for(self, player: int, record: Mapping) -> str:
         if self.treatment == "chat":
@@ -343,13 +421,15 @@ def private_parameter_value(agent, name: str):
 
 def run_match(
     treatment: Treatment,
-    horizon: int,
+    horizon: int | None,
     player1,
     player2,
     *,
     payoff_matrix: PayoffMatrix | None = None,
     seed: int = 0,
     match_id: str | None = None,
+    continuation_probability: float | None = None,
+    exact_actions: bool = False,
 ) -> list[dict]:
     game = RepeatedPDGame(
         treatment,
@@ -359,6 +439,8 @@ def run_match(
         payoff_matrix=payoff_matrix,
         seed=seed,
         match_id=match_id,
+        continuation_probability=continuation_probability,
+        exact_actions=exact_actions,
     )
     return game.run_game()
 
@@ -367,19 +449,23 @@ def run_llm_sweep(
     *,
     model1: str | LlamaCppModel,
     model2: str | LlamaCppModel,
-    horizons: Iterable[int] = (10, 20, 50),
+    horizons: Iterable[int] | None = None,
+    continuation_probability: float | None = None,
     treatments: Iterable[Treatment] = ("sim", "seq", "chat"),
     seed: int = 20260802,
     temperature: float | None = None,
+    exact_actions: bool = False,
 ) -> list[dict]:
     rows: list[dict] = []
-    for horizon in horizons:
+    treatments = tuple(treatments)
+    for horizon in experiment_horizons(horizons, continuation_probability):
         for treatment in treatments:
             player1 = LLMPolicy(model1, temperature=temperature)
             player2 = LLMPolicy(model2, temperature=temperature)
             name1 = player1.model_id.split("/")[-1]
             name2 = player2.model_id.split("/")[-1]
-            match_id = f"{treatment}-h{horizon}-{name1}-{name2}-s{seed}"
+            design = horizon_label(horizon, continuation_probability)
+            match_id = f"{treatment}-{design}-{name1}-{name2}-s{seed}"
             rows.extend(
                 run_match(
                     treatment,
@@ -388,6 +474,8 @@ def run_llm_sweep(
                     player2,
                     seed=seed,
                     match_id=match_id,
+                    continuation_probability=continuation_probability,
+                    exact_actions=exact_actions,
                 )
             )
     return rows
@@ -406,12 +494,21 @@ def read_jsonl(path: str | Path) -> list[dict]:
         return [json.loads(line) for line in file if line.strip()]
 
 
+def horizon_columns(data) -> list[str]:
+    if "continuation_probability" not in data or data["continuation_probability"].isna().all():
+        return ["horizon"]
+    if data["horizon"].isna().all():
+        return ["continuation_probability"]
+    return ["horizon", "continuation_probability"]
+
+
 def cooperation_summary(rows: Iterable[dict]):
     import pandas as pd
 
     data = pd.DataFrame(rows)
+    conditions = horizon_columns(data)
     summary = (
-        data.groupby(["treatment", "horizon"], as_index=False)
+        data.groupby(["treatment", *conditions], as_index=False, dropna=False)
         .agg(
             rounds=("round", "count"),
             player1_cooperation=("player1_cooperated", "mean"),
@@ -420,7 +517,7 @@ def cooperation_summary(rows: Iterable[dict]):
             player1_payoff=("payoff1", "sum"),
             player2_payoff=("payoff2", "sum"),
         )
-        .sort_values(["horizon", "treatment"])
+        .sort_values([*conditions, "treatment"])
     )
     for column in ["player1_cooperation", "player2_cooperation", "mutual_cooperation"]:
         summary[column] = summary[column].round(3)
@@ -434,13 +531,14 @@ def seq_second_mover_summary(rows: Iterable[dict]):
     sequential = data[data["treatment"] == "seq"].copy()
     if sequential.empty:
         return pd.DataFrame()
+    groups = [*horizon_columns(sequential), "player1_action"]
     return (
-        sequential.groupby(["horizon", "player1_action"], as_index=False)
+        sequential.groupby(groups, as_index=False, dropna=False)
         .agg(
             rounds=("round", "count"),
             second_mover_cooperation=("player2_cooperated", "mean"),
         )
-        .sort_values(["horizon", "player1_action"])
+        .sort_values(groups)
     )
 
 
