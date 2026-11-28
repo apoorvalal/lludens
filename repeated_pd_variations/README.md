@@ -101,6 +101,8 @@ uv run python -m repeated_pd_variations.run_experiments \
   --plan-output data/repeated_pd_variations_local_plan.json
 ```
 
+In both seat orders, each model answered with the single word `Defect` in every round. Mutual defection pays 25 points apiece, so each player earned 250 points per match. The run used llama.cpp build 12611, an 8,192-token context on each server, and zero private cooperation bonuses. [Round-by-round record](../data/inkling_gpt_oss_sim_h10.jsonl)
+
 Use an entry's `options` for llama.cpp generation settings such as `top_k`. The runner passes its reasoning setting as the chat-template argument `enable_thinking`. The model's template determines how it uses that argument.
 
 ### Larger panels
