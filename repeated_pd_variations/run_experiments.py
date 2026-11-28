@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,7 @@ import httpx
 from lludens import BINARY_ACTION_SPACE, LlamaCppModel
 from lludens.km2026 import (
     DEFAULT_HORIZONS, LLMPolicy, RepeatedPDGame, Treatment, experiment_horizons,
-    horizon_label, match_finished,
+    horizon_label, match_finished, stable_seed,
 )
 
 
@@ -77,12 +76,6 @@ def load_models(path: str | Path) -> list[ModelSpec]:
     if len(labels) != len(set(labels)):
         raise ValueError("Model labels must be unique.")
     return models
-
-
-def stable_seed(base_seed: int, *parts: object) -> int:
-    payload = "|".join([str(base_seed), *(str(part) for part in parts)])
-    digest = hashlib.sha256(payload.encode()).digest()
-    return int.from_bytes(digest[:8], "big")
 
 
 def slug(value: str) -> str:

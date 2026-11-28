@@ -3,9 +3,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from lludens import LlamaCppModel
 from lludens.km2026 import (
-    RepeatedPDGame, ScriptedPolicy, cooperation_summary, read_jsonl,
-    run_match, seq_second_mover_summary, write_jsonl,
+    LLMPolicy, RepeatedPDGame, ScriptedPolicy, cooperation_summary, read_jsonl,
+    run_llm_sweep, run_match, seq_second_mover_summary, write_jsonl,
 )
 from repeated_pd_variations.run_experiments import ModelSpec, build_plan, run_plan, truncate_invalid_progress
 
@@ -83,6 +84,18 @@ class RandomContinuationTests(unittest.TestCase):
         for summarize in (cooperation_summary, seq_second_mover_summary):
             self.assertEqual(summarize(geometric)["rounds"].tolist(), [1])
             self.assertEqual(sorted(summarize(fixed + geometric)["rounds"]), [1, 2])
+
+    def test_sweep_uses_the_round_robin_lottery_for_each_treatment(self):
+        model = LlamaCppModel("local", "http://example.test")
+        plan = build_plan([ModelSpec("local", "local")], continuation_probability=0.5, base_seed=42)
+        with (
+            patch.object(LLMPolicy, "respond", return_value="Cooperate"),
+            patch.object(LLMPolicy, "communicate", return_value="I will cooperate."),
+        ):
+            rows = run_llm_sweep(model1=model, model2=model, continuation_probability=0.5, seed=42)
+        self.assertEqual({(r["treatment"], r["seed"]) for r in rows},
+                         {(spec.treatment, spec.seed) for spec in plan})
+        self.assertEqual(len({r["seed"] for r in rows}), 3)
 
     def test_resume_replays_the_same_lottery_and_skips_a_completed_match(self):
         plan = build_plan([ModelSpec("local", "local")], treatments=["sim"],

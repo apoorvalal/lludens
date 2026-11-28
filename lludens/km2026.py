@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import hashlib
 import json
 import random
 import re
@@ -16,6 +17,12 @@ from .llama_cpp import LlamaCppModel
 Action = Literal["Cooperate", "Defect"]
 Treatment = Literal["sim", "seq", "chat"]
 DEFAULT_HORIZONS = (10, 20, 50)
+
+
+def stable_seed(base_seed: int, *parts: object) -> int:
+    payload = "|".join([str(base_seed), *(str(part) for part in parts)])
+    digest = hashlib.sha256(payload.encode()).digest()
+    return int.from_bytes(digest[:8], "big")
 
 
 def validate_continuation_probability(probability: float) -> None:
@@ -465,14 +472,17 @@ def run_llm_sweep(
             name1 = player1.model_id.split("/")[-1]
             name2 = player2.model_id.split("/")[-1]
             design = horizon_label(horizon, continuation_probability)
-            match_id = f"{treatment}-{design}-{name1}-{name2}-s{seed}"
+            match_seed = seed
+            if continuation_probability is not None:
+                match_seed = stable_seed(seed, player1.label, player2.label, treatment, design, 1)
+            match_id = f"{treatment}-{design}-{name1}-{name2}-s{match_seed}"
             rows.extend(
                 run_match(
                     treatment,
                     horizon,
                     player1,
                     player2,
-                    seed=seed,
+                    seed=match_seed,
                     match_id=match_id,
                     continuation_probability=continuation_probability,
                     exact_actions=exact_actions,
